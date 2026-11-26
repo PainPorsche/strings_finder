@@ -1,0 +1,13 @@
+# srodowisko wirtualne
+.venv/
+venv/
+
+# pliki IDE
+.idea/
+
+# pliki generowane przez Pythona
+__pycache__/
+*.pyc
+
+# pliki systemowe macOS
+.DS_Store
