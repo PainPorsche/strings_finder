@@ -17,7 +17,7 @@ import stat
 import sys
 from typing import Iterator, List, Optional, Sequence, Tuple
 
-WERSJA = "1.0.1"
+WERSJA = "1.0.2"
 MINIMALNA_DLUGOSC = 4
 MEBIBAJT = 1024 * 1024
 MAKSYMALNY_ROZMIAR_PLIKU = 1024 * MEBIBAJT

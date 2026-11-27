@@ -23,7 +23,7 @@ except ImportError:
     sys.exit(1)
 
 
-WERSJA_RDZENIA = "1.0.1"
+WERSJA_RDZENIA = "1.0.2"
 MINIMALNA_DLUGOSC = 4
 MEBIBAJT = 1024 * 1024
 _WZORZEC_ZNAKOW = rb"[\x09\x20-\x7e]"
@@ -880,12 +880,22 @@ class AplikacjaStringsFinder:
         if not os.path.isfile(SCIEZKA_IKONY):
             return None
         try:
-            ikona = tk.PhotoImage(file=SCIEZKA_IKONY)
-            self.okno.iconphoto(True, ikona)
+            obraz = tk.PhotoImage(file=SCIEZKA_IKONY)
         except (tk.TclError, OSError) as blad:
-            sys.stderr.write(f"strings_finder_gui: nie udalo sie wczytac ikony ({blad}) - pomijam\n")
+            sys.stderr.write(f"strings_finder_gui: nie udalo sie wczytac ikony ({blad!r}) - pomijam\n")
             return None
-        return ikona
+
+        warianty = [obraz.subsample(max(1, obraz.width() // rozmiar)) for rozmiar in (64, 32)]
+        ostatni_blad = None
+        for zestaw in (warianty, warianty[-1:], [obraz]):
+            try:
+                self.okno.iconphoto(True, *zestaw)
+            except tk.TclError as blad:
+                ostatni_blad = blad
+                continue
+            return zestaw
+        sys.stderr.write(f"strings_finder_gui: nie udalo sie ustawic ikony ({ostatni_blad!r}) - pomijam\n")
+        return None
 
     @staticmethod
     def wybierz_czcionke(kandydaci):

@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.2] - 2026-11-27
+
+### Poprawione
+- Ikona okna działa na Windows z Pythonem 3.14: Tk dostaje warianty 64 i 32 px zamiast obrazu 512 px,
+  którego nie potrafiło zamienić na ikonę okna (w 1.0.1 okno nie miało tam ikony, w 1.0.0 program się wysypywał).
+- CI: testy na Pythonie 3.9 pod Linuksem działają na Ubuntu 24.04 (obraz `ubuntu-latest` nie ma już Pythona 3.9).
+
 ## [1.0.1] - 2026-11-27
 
 Wydanie poprawkowe: program działa na innych komputerach, ma zabezpieczenia przed złośliwymi plikami,
