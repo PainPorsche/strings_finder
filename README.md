@@ -58,9 +58,9 @@ Od wersji 1.0.1 projekt został dostosowany do poniższych praktyk. Wersja 1.0.0
 
 | Zagrożenie | Zabezpieczenie |
 |---|---|
-| Nieograniczone zużycie pamięci – CWE-400, CWE-770 (w 1.0.0 `strings_finder.py /dev/zero` zajmował ~6 GB w kilka sekund) | czytane są tylko zwykłe pliki (urządzenia, potoki i katalogi są odrzucane); limit rozmiaru pliku: terminal 1024 MiB (opcja `-m`), GUI 256 MiB |
-| Sekwencje sterujące w wyjściu terminala – CWE-150 (nazwa pliku mogła np. zmienić tytuł okna terminala) | nazwy plików w `-f` i w komunikatach błędów są oczyszczane – znaki niedrukowalne wypisywane są jako `\xNN` |
-| Zawieszenie GUI przy ogromnej liczbie wyników | GUI pokazuje do 50 000 wierszy (kopiowanie i zapis obejmują wszystkie) |
+| Nieograniczone zużycie pamięci – CWE-400, CWE-770 (w 1.0.0 `strings_finder.py /dev/zero` zajmował ~6 GB w kilka sekund) | czytane są tylko zwykłe pliki (urządzenia, potoki i katalogi są odrzucane); limit rozmiaru pliku: terminal 1024 MiB (opcja `-m`), GUI 256 MiB; terminal wypisuje łańcuchy prosto z bufora pliku, bez dodatkowych kopii w pamięci |
+| Sekwencje sterujące w wyjściu terminala – CWE-150 (nazwa pliku mogła np. zmienić tytuł okna terminala) | nazwy plików w `-f`, komunikaty błędów i błędne wartości opcji są oczyszczane – znaki niedrukowalne wypisywane są jako `\xNN` |
+| Zawieszenie lub wyczerpanie pamięci w GUI przy ogromnej liczbie wyników (CWE-770) | GUI wczytuje do 1 000 000 łańcuchów (pełne wyniki daje wersja terminalowa), pokazuje do 50 000 wierszy i do 10 000 znaków w wierszu (kopiowanie i zapis obejmują całe łańcuchy) |
 | Awaria przy starcie na innym komputerze | brak lub uszkodzenie ikony, brak `tkinter`, Tk starsze niż 8.6 i brak ekranu kończą się komunikatem zamiast awarią |
 
 Program nie łączy się z siecią, nie używa `eval`/`exec` i nie uruchamia innych procesów. Z zawartości pliku wypisuje wyłącznie drukowalne znaki ASCII.
@@ -71,10 +71,12 @@ Program nie łączy się z siecią, nie używa `eval`/`exec` i nie uruchamia inn
 - **PEP 257** (docstringi): moduł terminalowy i rdzeń wyszukiwania w GUI.
 - **PEP 484** (type hints): moduł terminalowy, sprawdzany w CI narzędziem `mypy`.
 - **OWASP Secure Coding Practices**: walidacja wejścia (typ pliku, rozmiar, argumenty) i ograniczenie zasobów.
-- **CWE Top 25**: przegląd pod CWE-400/770 i CWE-150 (patrz tabela wyżej). `bandit` uruchamiany jest w CI.
-- **OpenSSF Scorecard**: automatyczna ocena repozytorium (GitHub Action), akcje przypięte do konkretnych commitów, minimalne uprawnienia workflowów, Dependabot. Odznaki OpenSSF Best Practices nie zgłaszano.
-- **Testy**: `pytest` w CI na Linuksie, macOS i Windows (Python 3.9 i 3.14).
-- **NIST SSDF (SP 800-218) / SLSA**: pliki wydania (paczki, `SHA256SUMS`) budowane są automatycznie przez GitHub Actions z otagowanego kodu i opatrzone atestacją pochodzenia (GitHub artifact attestations).
+- **CWE Top 25**: przegląd pod CWE-400/770 i CWE-150 (patrz tabela wyżej). W CI działają `bandit` i CodeQL (kod Pythona i workflowy GitHub Actions).
+- **OpenSSF Scorecard**: automatyczna ocena repozytorium (GitHub Action), akcje przypięte do konkretnych commitów, narzędzia CI przypięte wersjami i sumami SHA-256 (`.github/requirements/`), minimalne uprawnienia workflowów, ochrona gałęzi `main`, Dependabot. Odznaki OpenSSF Best Practices nie zgłaszano.
+- **Testy**: `pytest` w CI na Linuksie, macOS i Windows (Python 3.9 i 3.14), w tym testy regresji bezpieczeństwa w [`tests/test_bezpieczenstwo.py`](tests/test_bezpieczenstwo.py).
+- **NIST SSDF (SP 800-218) / SLSA**: pliki wydania (paczki, `SHA256SUMS`) budowane są automatycznie przez GitHub Actions z otagowanego kodu i przypiętych zależności, z atestacją pochodzenia (GitHub artifact attestations); od 1.0.3 podpis atestacji jest też dołączany jako plik `.sigstore.json`.
+
+**Przegląd bezpieczeństwa:** model zagrożeń, znaleziska z pomiarami i sposób ich odtworzenia opisuje [docs/bezpieczenstwo/przeglad-2026-11.md](docs/bezpieczenstwo/przeglad-2026-11.md).
 
 Nie zrobiono jeszcze: podpisanych commitów i tagów oraz formuły Homebrew.
 
@@ -82,10 +84,10 @@ Nie zrobiono jeszcze: podpisanych commitów i tagów oraz formuły Homebrew.
 
 ```
 shasum -a 256 -c SHA256SUMS
-gh attestation verify strings_finder-1.0.1.zip --repo PainPorsche/strings_finder
+gh attestation verify strings_finder-1.0.3.zip --repo PainPorsche/strings_finder
 ```
 
-**Zgłaszanie podatności:** nie w publicznych issues, tylko przez zakładkę **Security → Report a vulnerability** w tym repozytorium.
+**Zgłaszanie podatności:** nie w publicznych issues, tylko przez zakładkę **Security → Report a vulnerability** w tym repozytorium – szczegóły w [SECURITY.md](SECURITY.md).
 
 Pełną listę zmian zawiera [CHANGELOG.md](CHANGELOG.md).
 
@@ -145,9 +147,9 @@ Starting with version 1.0.1 the project follows the practices below. Version 1.0
 
 | Threat | Protection |
 |---|---|
-| Unbounded memory use – CWE-400, CWE-770 (in 1.0.0 `strings_finder.py /dev/zero` took ~6 GB within seconds) | only regular files are read (devices, pipes and directories are rejected); file size limit: command line 1024 MiB (option `-m`), GUI 256 MiB |
-| Control sequences in terminal output – CWE-150 (a file name could e.g. change the terminal window title) | file names in `-f` output and error messages are sanitised – non-printable characters are shown as `\xNN` |
-| GUI freezing on a huge number of results | the GUI shows up to 50,000 lines (copying and saving include all of them) |
+| Unbounded memory use – CWE-400, CWE-770 (in 1.0.0 `strings_finder.py /dev/zero` took ~6 GB within seconds) | only regular files are read (devices, pipes and directories are rejected); file size limit: command line 1024 MiB (option `-m`), GUI 256 MiB; the command line prints strings straight from the file buffer, without extra copies in memory |
+| Control sequences in terminal output – CWE-150 (a file name could e.g. change the terminal window title) | file names in `-f` output, error messages and invalid option values are sanitised – non-printable characters are shown as `\xNN` |
+| GUI freezing or running out of memory on a huge number of results (CWE-770) | the GUI loads up to 1,000,000 strings (the command-line version gives full results), shows up to 50,000 lines and up to 10,000 characters per line (copying and saving include whole strings) |
 | Crash at start-up on another computer | a missing or broken icon, missing `tkinter`, Tk older than 8.6 and no display now produce a message instead of a crash |
 
 The program does not connect to the network, does not use `eval`/`exec` and does not start other processes. From file contents it prints printable ASCII characters only.
@@ -158,10 +160,12 @@ The program does not connect to the network, does not use `eval`/`exec` and does
 - **PEP 257** (docstrings): command-line module and the GUI search core.
 - **PEP 484** (type hints): command-line module, checked in CI with `mypy`.
 - **OWASP Secure Coding Practices**: input validation (file type, size, arguments) and resource limits.
-- **CWE Top 25**: reviewed for CWE-400/770 and CWE-150 (see the table above). `bandit` runs in CI.
-- **OpenSSF Scorecard**: automated repository assessment (GitHub Action), actions pinned to commit SHAs, least-privilege workflow permissions, Dependabot. The OpenSSF Best Practices badge has not been applied for.
-- **Tests**: `pytest` in CI on Linux, macOS and Windows (Python 3.9 and 3.14).
-- **NIST SSDF (SP 800-218) / SLSA**: release files (packages, `SHA256SUMS`) are built automatically by GitHub Actions from the tagged code and carry a provenance attestation (GitHub artifact attestations).
+- **CWE Top 25**: reviewed for CWE-400/770 and CWE-150 (see the table above). `bandit` and CodeQL (Python code and GitHub Actions workflows) run in CI.
+- **OpenSSF Scorecard**: automated repository assessment (GitHub Action), actions pinned to commit SHAs, CI tools pinned by version and SHA-256 hash (`.github/requirements/`), least-privilege workflow permissions, `main` branch protection, Dependabot. The OpenSSF Best Practices badge has not been applied for.
+- **Tests**: `pytest` in CI on Linux, macOS and Windows (Python 3.9 and 3.14), including security regression tests in [`tests/test_bezpieczenstwo.py`](tests/test_bezpieczenstwo.py).
+- **NIST SSDF (SP 800-218) / SLSA**: release files (packages, `SHA256SUMS`) are built automatically by GitHub Actions from the tagged code and pinned dependencies, with a provenance attestation (GitHub artifact attestations); from 1.0.3 the attestation signature is also attached as a `.sigstore.json` file.
+
+**Security review:** the threat model, findings with measurements and how to reproduce them are described in [docs/bezpieczenstwo/przeglad-2026-11.md](docs/bezpieczenstwo/przeglad-2026-11.md).
 
 Not done yet: signed commits and tags, and a Homebrew formula.
 
@@ -169,9 +173,9 @@ Not done yet: signed commits and tags, and a Homebrew formula.
 
 ```
 shasum -a 256 -c SHA256SUMS
-gh attestation verify strings_finder-1.0.1.zip --repo PainPorsche/strings_finder
+gh attestation verify strings_finder-1.0.3.zip --repo PainPorsche/strings_finder
 ```
 
-**Reporting a vulnerability:** not in public issues – use **Security → Report a vulnerability** in this repository.
+**Reporting a vulnerability:** not in public issues – use **Security → Report a vulnerability** in this repository; details in [SECURITY.md](SECURITY.md).
 
 The full list of changes is in [CHANGELOG.md](CHANGELOG.md).

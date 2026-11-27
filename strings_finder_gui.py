@@ -1,6 +1,7 @@
 """Strings Finder - wersja okienkowa (tkinter)."""
 
 import errno
+import itertools
 import math
 import os
 import re
@@ -23,7 +24,7 @@ except ImportError:
     sys.exit(1)
 
 
-WERSJA_RDZENIA = "1.0.2"
+WERSJA_RDZENIA = "1.0.3"
 MINIMALNA_DLUGOSC = 4
 MEBIBAJT = 1024 * 1024
 _WZORZEC_ZNAKOW = rb"[\x09\x20-\x7e]"
@@ -61,12 +62,16 @@ def wczytaj_plik(sciezka_pliku, limit):
         return dane
 
 
-def znajdz_lancuchy(dane, minimalna_dlugosc=MINIMALNA_DLUGOSC):
-    """Zwraca liste par (przesuniecie, lancuch) dla lancuchow o dlugosci >= ``minimalna_dlugosc``."""
+def znajdz_lancuchy(dane, minimalna_dlugosc=MINIMALNA_DLUGOSC, limit=None):
+    """Zwraca liste par (przesuniecie, lancuch) dla lancuchow o dlugosci >= ``minimalna_dlugosc``.
+
+    ``limit`` ogranicza liczbe zwracanych lancuchow (``None`` - bez limitu).
+    """
     if minimalna_dlugosc < 1:
         raise ValueError("minimalna dlugosc musi byc wieksza od zera")
     wzorzec = re.compile(_WZORZEC_ZNAKOW + b"{%d,}" % minimalna_dlugosc)
-    return [(trafienie.start(), trafienie.group().decode("ascii")) for trafienie in wzorzec.finditer(dane)]
+    trafienia = itertools.islice(wzorzec.finditer(dane), limit)
+    return [(trafienie.start(), trafienie.group().decode("ascii")) for trafienie in trafienia]
 
 
 NAZWA_PROGRAMU = "Strings Finder"
@@ -81,6 +86,8 @@ MARGINES_CIENIA = 10
 MAKSYMALNA_DLUGOSC = 256
 MAKSYMALNY_ROZMIAR_PLIKU = 256 * MEBIBAJT
 MAKSYMALNIE_WYSWIETLANYCH = 50_000
+MAKSYMALNA_LICZBA_LANCUCHOW = 1_000_000
+MAKSYMALNA_DLUGOSC_WIERSZA = 10_000
 MINIMALNA_WERSJA_TK = 8.6
 SZYBKIE_FILTRY = ("flag{", "ctf{", "picoCTF{", "http", "pass")
 
@@ -131,6 +138,8 @@ TEKSTY = {
         "nie_zwykly_plik": "To nie jest zwykły plik (np. katalog, urządzenie lub potok).",
         "plik_zbyt_duzy": "Plik jest większy niż {limit} MiB. Większe pliki przeszukasz wersją terminalową "
                           "(opcja -m).",
+        "limit_lancuchow": "Plik zawiera ponad {limit} łańcuchów – wczytano tylko pierwsze {limit}. "
+                           "Pełne wyniki da wersja terminalowa: python strings_finder.py PLIK",
         "obcieto_wyniki": "… pokazano pierwsze {pokazane} z {wszystkie} wierszy. Zawęź filtr albo zapisz wyniki, "
                           "aby zobaczyć wszystkie.",
         "nic_do_skopiowania": "Nie ma wyników do skopiowania. Najpierw otwórz plik.",
@@ -193,6 +202,8 @@ TEKSTY = {
         "nie_zwykly_plik": "This is not a regular file (e.g. a directory, device or pipe).",
         "plik_zbyt_duzy": "The file is larger than {limit} MiB. Use the command-line version (option -m) "
                           "for larger files.",
+        "limit_lancuchow": "The file contains more than {limit} strings – only the first {limit} were loaded. "
+                           "Use the command-line version for full results: python strings_finder.py FILE",
         "obcieto_wyniki": "… showing the first {pokazane} of {wszystkie} lines. Narrow the filter or save the "
                           "results to see them all.",
         "nic_do_skopiowania": "There are no results to copy. Open a file first.",
@@ -833,6 +844,7 @@ class AplikacjaStringsFinder:
         self.sciezka_pliku = None
         self.dane = b""
         self.lancuchy = []
+        self.obcieto_lancuchy = False
         self.wyswietlane_linie = []
         self.komunikat = None
         self.obrazy_naglowka = {}
@@ -1131,11 +1143,17 @@ class AplikacjaStringsFinder:
 
         self.sciezka_pliku = sciezka
         self.przelicz_lancuchy()
+        if self.obcieto_lancuchy:
+            limit = f"{MAKSYMALNA_LICZBA_LANCUCHOW:,}".replace(",", " " if self.jezyk.get() == "pl" else ",")
+            messagebox.showwarning(NAZWA_PROGRAMU, self.tekst("limit_lancuchow", limit=limit))
 
     def przelicz_lancuchy(self):
         if self.sciezka_pliku is None:
             return
-        self.lancuchy = znajdz_lancuchy(self.dane, self.minimalna_dlugosc.get())
+        self.lancuchy = znajdz_lancuchy(self.dane, self.minimalna_dlugosc.get(), MAKSYMALNA_LICZBA_LANCUCHOW + 1)
+        self.obcieto_lancuchy = len(self.lancuchy) > MAKSYMALNA_LICZBA_LANCUCHOW
+        if self.obcieto_lancuchy:
+            del self.lancuchy[MAKSYMALNA_LICZBA_LANCUCHOW:]
         self.wyswietl_lancuchy()
 
     def wyswietl_lancuchy(self):
@@ -1154,7 +1172,11 @@ class AplikacjaStringsFinder:
             if len(self.wyswietlane_linie) <= MAKSYMALNIE_WYSWIETLANYCH:
                 if pokaz_przesuniecie:
                     fragmenty += [f"{przesuniecie:>8x}  ", "przesuniecie"]
-                fragmenty += self.podziel_na_trafienia(lancuch, fraza)
+                if len(lancuch) > MAKSYMALNA_DLUGOSC_WIERSZA:
+                    fragmenty += self.podziel_na_trafienia(lancuch[:MAKSYMALNA_DLUGOSC_WIERSZA], fraza)
+                    fragmenty += [f" … (+{len(lancuch) - MAKSYMALNA_DLUGOSC_WIERSZA})", "przesuniecie"]
+                else:
+                    fragmenty += self.podziel_na_trafienia(lancuch, fraza)
                 fragmenty += ["\n", ""]
         if len(self.wyswietlane_linie) > MAKSYMALNIE_WYSWIETLANYCH:
             fragmenty += [self.tekst("obcieto_wyniki", pokazane=MAKSYMALNIE_WYSWIETLANYCH,
@@ -1239,7 +1261,7 @@ class AplikacjaStringsFinder:
             "katalog": katalog,
             "rozmiar": formatuj_rozmiar(len(self.dane)),
             "typ_pliku": rozszerzenie or "-",
-            "znalezione_lancuchy": str(len(self.lancuchy)),
+            "znalezione_lancuchy": f"{len(self.lancuchy)}{'+' if self.obcieto_lancuchy else ''}",
             "wyswietlane": str(len(self.wyswietlane_linie)),
         })
 

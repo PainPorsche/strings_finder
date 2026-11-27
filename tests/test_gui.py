@@ -1,18 +1,7 @@
 import pytest
 
-tk = pytest.importorskip("tkinter")
+pytest.importorskip("tkinter")
 gui = pytest.importorskip("strings_finder_gui")
-
-
-@pytest.fixture
-def okno():
-    try:
-        okno = tk.Tk()
-    except tk.TclError:
-        pytest.skip("brak ekranu dla Tk")
-    okno.withdraw()
-    yield okno
-    okno.destroy()
 
 
 def test_formatuj_rozmiar():
@@ -39,17 +28,6 @@ def test_uszkodzona_lub_brakujaca_ikona_nie_wysypuje_programu(okno, tmp_path, mo
 def test_prawdziwa_ikona_wczytuje_sie(okno):
     aplikacja = gui.AplikacjaStringsFinder(okno)
     assert aplikacja.ikona is not None
-
-
-def test_obciecie_dlugiej_listy_wynikow(okno, monkeypatch):
-    monkeypatch.setattr(gui, "MAKSYMALNIE_WYSWIETLANYCH", 3)
-    aplikacja = gui.AplikacjaStringsFinder(okno)
-    aplikacja.sciezka_pliku = "test.bin"
-    aplikacja.dane = b"\x00".join(b"abcd%d" % i for i in range(10))
-    aplikacja.przelicz_lancuchy()
-    assert len(aplikacja.wyswietlane_linie) == 10
-    tekst = aplikacja.pole_wynikow.get("1.0", "end")
-    assert tekst.count("abcd") == 3
 
 
 def test_rdzen_zgodny_z_wersja_terminalowa(tmp_path):

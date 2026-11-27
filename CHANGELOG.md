@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.0.3] - 2026-11-27
+
+Wydanie po przeglądzie bezpieczeństwa – szczegóły, pomiary i sposób odtworzenia w
+[docs/bezpieczenstwo/przeglad-2026-11.md](docs/bezpieczenstwo/przeglad-2026-11.md).
+
+### Bezpieczeństwo
+- SF-3: GUI wczytuje najwyżej 1 000 000 łańcuchów – plik 256 MiB z samymi krótkimi łańcuchami zajmował wcześniej
+  ok. 11,6 GiB pamięci (CWE-770), teraz ok. 600 MiB. Przy przekroczeniu limitu pojawia się ostrzeżenie.
+- SF-4: GUI pokazuje najwyżej 10 000 znaków w wierszu – jeden łańcuch 256 MiB blokował okno na dziesiątki sekund
+  (CWE-400). Kopiowanie i zapis obejmują całe łańcuchy.
+- SF-5: narzędzia CI i budowania wydań są przypięte wersjami i sumami SHA-256 (`.github/requirements/`), a paczki
+  budowane są bez pobierania niesprawdzonych zależności (CWE-494).
+- SF-6: niepoprawna wartość opcji `-n`/`-m` jest wypisywana z oczyszczonymi znakami sterującymi (CWE-150).
+- SF-7: wersja terminalowa wypisuje łańcuchy prosto z bufora pliku – szczyt pamięci przy jednym łańcuchu 128 MiB
+  spadł z 527 MiB do 143 MiB (CWE-400). Wynik jest identyczny jak wcześniej; na Windows wiersze kończą się teraz
+  znakiem LF, tak jak na pozostałych systemach.
+- Workflow OpenSSF Scorecard nie ma już uprawnień `read-all`.
+
+### Dodane
+- Testy regresji bezpieczeństwa w `tests/test_bezpieczenstwo.py` – po jednym dla każdego znaleziska.
+- `SECURITY.md` z zasadami zgłaszania podatności.
+- CodeQL (Python i workflowy GitHub Actions) w CI, Dependabot dla zależności CI.
+- Wydania zawierają plik `.sigstore.json` z podpisem atestacji.
+
 ## [1.0.2] - 2026-11-27
 
 ### Poprawione

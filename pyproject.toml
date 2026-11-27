@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "strings-finder"
-version = "1.0.2"
+version = "1.0.3"
 description = "Wyszukiwanie łańcuchów znaków drukowalnych w plikach (na wzór strings) – wersja terminalowa i GUI"
 readme = "README.md"
 license = "MIT"

@@ -41,34 +41,6 @@ def test_formatuj_lancuch(fmt, oczekiwane):
     assert sf.formatuj_lancuch(16, "abc", fmt) == oczekiwane
 
 
-def test_bezpieczny_tekst_usuwa_sekwencje_escape():
-    zlosliwa = "a\x1b]0;pwned\x07b\nc\u202ed.txt"
-    wynik = sf.bezpieczny_tekst(zlosliwa)
-    assert wynik == "a\\x1b]0;pwned\\x07b\\x0ac\\u202ed.txt"
-    assert all(znak.isprintable() for znak in wynik)
-    assert sf.bezpieczny_tekst("zażółć gęślą.bin") == "zażółć gęślą.bin"
-
-
-def test_wczytaj_plik_odrzuca_katalog(tmp_path):
-    with pytest.raises(sf.NieZwyklyPlik):
-        sf.wczytaj_plik(str(tmp_path))
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="brak /dev/zero")
-def test_wczytaj_plik_odrzuca_urzadzenie():
-    with pytest.raises(sf.NieZwyklyPlik):
-        sf.wczytaj_plik("/dev/zero")
-
-
-def test_wczytaj_plik_limit_rozmiaru(tmp_path):
-    plik = tmp_path / "duzy.bin"
-    plik.write_bytes(b"A" * 101)
-    with pytest.raises(sf.PlikZbytDuzy):
-        sf.wczytaj_plik(str(plik), limit=100)
-    assert sf.wczytaj_plik(str(plik), limit=101) == b"A" * 101
-    assert sf.wczytaj_plik(str(plik), limit=None) == b"A" * 101
-
-
 def test_wczytaj_plik_nie_zmienia_konca_linii(tmp_path):
     plik = tmp_path / "crlf.bin"
     plik.write_bytes(b"abcd\r\nefgh\r\n")
@@ -89,24 +61,6 @@ def test_main_bledy_nie_przerywaja_kolejnych_plikow(tmp_path, capsys):
     wynik = capsys.readouterr()
     assert wynik.out == f"{plik}: dobry\n"
     assert wynik.err.count("strings_finder:") == 2
-
-
-def test_main_limit_rozmiaru(tmp_path, capsys):
-    plik = tmp_path / "duzy.bin"
-    plik.write_bytes(b"A" * (sf.MEBIBAJT + 1))
-    assert sf.main([str(plik), "-m", "1"]) == 1
-    assert "-m" in capsys.readouterr().err
-    assert sf.main([str(plik), "-m", "0", "-n", "100"]) == 0
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="nazwy plikow z ESC niedozwolone w Windows")
-def test_main_oczyszcza_nazwe_pliku(tmp_path, capsys):
-    plik = tmp_path / "x\x1b]0;tytul\x07.bin"
-    plik.write_bytes(b"sekret")
-    assert sf.main([str(plik), "-f"]) == 0
-    wyjscie = capsys.readouterr().out
-    assert "\x1b" not in wyjscie and "\x07" not in wyjscie
-    assert "\\x1b]0;tytul\\x07.bin: sekret" in wyjscie
 
 
 def test_wersja(capsys):

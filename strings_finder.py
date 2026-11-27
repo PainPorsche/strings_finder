@@ -17,7 +17,7 @@ import stat
 import sys
 from typing import Iterator, List, Optional, Sequence, Tuple
 
-WERSJA = "1.0.2"
+WERSJA = "1.0.3"
 MINIMALNA_DLUGOSC = 4
 MEBIBAJT = 1024 * 1024
 MAKSYMALNY_ROZMIAR_PLIKU = 1024 * MEBIBAJT
@@ -71,13 +71,19 @@ def wczytaj_plik(sciezka_pliku: str, limit: Optional[int] = MAKSYMALNY_ROZMIAR_P
         return dane
 
 
-def iteruj_lancuchy(dane: bytes, minimalna_dlugosc: int = MINIMALNA_DLUGOSC) -> Iterator[Tuple[int, str]]:
-    """Zwraca kolejne pary (przesuniecie, lancuch) dla lancuchow o dlugosci >= ``minimalna_dlugosc``."""
+def iteruj_zakresy(dane: bytes, minimalna_dlugosc: int = MINIMALNA_DLUGOSC) -> Iterator[Tuple[int, int]]:
+    """Zwraca kolejne pary (poczatek, koniec) lancuchow o dlugosci >= ``minimalna_dlugosc``, bez kopiowania danych."""
     if minimalna_dlugosc < 1:
         raise ValueError("minimalna dlugosc musi byc wieksza od zera")
     wzorzec = re.compile(_KLASA_ZNAKOW + b"{%d,}" % minimalna_dlugosc)
     for trafienie in wzorzec.finditer(dane):
-        yield trafienie.start(), trafienie.group().decode("ascii")
+        yield trafienie.span()
+
+
+def iteruj_lancuchy(dane: bytes, minimalna_dlugosc: int = MINIMALNA_DLUGOSC) -> Iterator[Tuple[int, str]]:
+    """Zwraca kolejne pary (przesuniecie, lancuch) dla lancuchow o dlugosci >= ``minimalna_dlugosc``."""
+    for poczatek, koniec in iteruj_zakresy(dane, minimalna_dlugosc):
+        yield poczatek, dane[poczatek:koniec].decode("ascii")
 
 
 def znajdz_lancuchy(dane: bytes, minimalna_dlugosc: int = MINIMALNA_DLUGOSC) -> List[Tuple[int, str]]:
@@ -114,7 +120,7 @@ def dodatnia_liczba(wartosc: str) -> int:
     try:
         liczba = int(wartosc)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"'{wartosc}' nie jest liczba calkowita") from None
+        raise argparse.ArgumentTypeError(f"{wartosc!r} nie jest liczba calkowita") from None
     if liczba < 1:
         raise argparse.ArgumentTypeError("wartosc musi byc wieksza od zera")
     return liczba
@@ -125,7 +131,7 @@ def nieujemna_liczba(wartosc: str) -> int:
     try:
         liczba = int(wartosc)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"'{wartosc}' nie jest liczba calkowita") from None
+        raise argparse.ArgumentTypeError(f"{wartosc!r} nie jest liczba calkowita") from None
     if liczba < 0:
         raise argparse.ArgumentTypeError("wartosc nie moze byc ujemna")
     return liczba
@@ -165,10 +171,37 @@ def utworz_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _wypisz_lancuchy(dane: bytes, argumenty: argparse.Namespace, nazwa: str) -> None:
+    """Wypisuje lancuchy z ``dane`` bajtami prosto z bufora pliku, bez kopii w pamieci (CWE-400)."""
+    wyjscie = sys.stdout
+    bajty = getattr(wyjscie, "buffer", None)
+    if bajty is None:
+        for przesuniecie, lancuch in iteruj_lancuchy(dane, argumenty.dlugosc):
+            linia = formatuj_lancuch(przesuniecie, lancuch, argumenty.przesuniecie)
+            wyjscie.write(f"{nazwa}: {linia}\n" if argumenty.nazwa_pliku else linia + "\n")
+        return
+
+    wyjscie.flush()
+    kodowanie = getattr(wyjscie, "encoding", None) or "utf-8"
+    prefiks = f"{nazwa}: ".encode(kodowanie, "backslashreplace") if argumenty.nazwa_pliku else b""
+    format_przesuniecia = FORMATY_PRZESUNIECIA.get(argumenty.przesuniecie or "")
+    widok = memoryview(dane)
+    for poczatek, koniec in iteruj_zakresy(dane, argumenty.dlugosc):
+        naglowek = prefiks
+        if format_przesuniecia:
+            naglowek += format_przesuniecia.format(poczatek).encode("ascii") + b" "
+        if koniec - poczatek > MEBIBAJT:
+            bajty.write(naglowek)
+            bajty.write(widok[poczatek:koniec])
+            bajty.write(b"\n")
+        else:
+            bajty.write(b"".join((naglowek, widok[poczatek:koniec], b"\n")))
+    bajty.flush()
+
+
 def _przeszukaj(argumenty: argparse.Namespace) -> int:
     limit = argumenty.max_rozmiar * MEBIBAJT or None
     kod_wyjscia = 0
-    wyjscie = sys.stdout
 
     for sciezka_pliku in argumenty.pliki:
         nazwa = bezpieczny_tekst(sciezka_pliku)
@@ -182,13 +215,9 @@ def _przeszukaj(argumenty: argparse.Namespace) -> int:
             kod_wyjscia = 1
             continue
 
-        for przesuniecie, lancuch in iteruj_lancuchy(dane, argumenty.dlugosc):
-            linia = formatuj_lancuch(przesuniecie, lancuch, argumenty.przesuniecie)
-            if argumenty.nazwa_pliku:
-                linia = f"{nazwa}: {linia}"
-            wyjscie.write(linia + "\n")
+        _wypisz_lancuchy(dane, argumenty, nazwa)
 
-    wyjscie.flush()
+    sys.stdout.flush()
     return kod_wyjscia
 
 
