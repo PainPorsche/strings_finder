@@ -1,14 +1,76 @@
+"""Strings Finder - wersja okienkowa (tkinter)."""
+
+import errno
 import math
 import os
+import re
 import shlex
+import stat
 import sys
-import tkinter as tk
-from tkinter import filedialog, font, messagebox, ttk
 
-from strings_finder import MINIMALNA_DLUGOSC, wczytaj_plik, znajdz_lancuchy
+try:
+    import tkinter as tk
+    from tkinter import filedialog, font, messagebox, ttk
+except ImportError:
+    sys.stderr.write(
+        "strings_finder_gui: brak modulu tkinter / tkinter module is missing.\n"
+        "  macOS (Homebrew):  brew install python-tk\n"
+        "  Debian/Ubuntu:     sudo apt install python3-tk\n"
+        "  Fedora:            sudo dnf install python3-tkinter\n"
+        "  Windows/macOS:     zainstaluj Pythona z https://www.python.org (tkinter jest w zestawie)\n"
+        "Wersja terminalowa dziala bez tkinter: python strings_finder.py PLIK\n"
+    )
+    sys.exit(1)
+
+
+WERSJA_RDZENIA = "1.0.1"
+MINIMALNA_DLUGOSC = 4
+MEBIBAJT = 1024 * 1024
+_WZORZEC_ZNAKOW = rb"[\x09\x20-\x7e]"
+
+
+class NieZwyklyPlik(OSError):
+    """Sciezka nie wskazuje na zwykly plik (np. katalog, urzadzenie, potok)."""
+
+    def __init__(self, sciezka):
+        super().__init__(errno.EINVAL, "to nie jest zwykly plik", sciezka)
+
+
+class PlikZbytDuzy(OSError):
+    """Plik przekracza dozwolony rozmiar."""
+
+    def __init__(self, sciezka, limit):
+        self.limit = limit
+        super().__init__(errno.EFBIG, f"plik jest wiekszy niz limit {limit // MEBIBAJT} MiB", sciezka)
+
+
+def wczytaj_plik(sciezka_pliku, limit):
+    """Wczytuje zwykly plik binarnie, nie wiecej niz ``limit`` bajtow (plik od uzytkownika jest niezaufany)."""
+    if not stat.S_ISREG(os.stat(sciezka_pliku).st_mode):
+        raise NieZwyklyPlik(sciezka_pliku)
+    flagi = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    with os.fdopen(os.open(sciezka_pliku, flagi), "rb") as plik:
+        informacje = os.fstat(plik.fileno())
+        if not stat.S_ISREG(informacje.st_mode):
+            raise NieZwyklyPlik(sciezka_pliku)
+        if informacje.st_size > limit:
+            raise PlikZbytDuzy(sciezka_pliku, limit)
+        dane = plik.read(limit + 1)
+        if len(dane) > limit:
+            raise PlikZbytDuzy(sciezka_pliku, limit)
+        return dane
+
+
+def znajdz_lancuchy(dane, minimalna_dlugosc=MINIMALNA_DLUGOSC):
+    """Zwraca liste par (przesuniecie, lancuch) dla lancuchow o dlugosci >= ``minimalna_dlugosc``."""
+    if minimalna_dlugosc < 1:
+        raise ValueError("minimalna dlugosc musi byc wieksza od zera")
+    wzorzec = re.compile(_WZORZEC_ZNAKOW + b"{%d,}" % minimalna_dlugosc)
+    return [(trafienie.start(), trafienie.group().decode("ascii")) for trafienie in wzorzec.finditer(dane)]
+
 
 NAZWA_PROGRAMU = "Strings Finder"
-WERSJA = "v1.0.0"
+WERSJA = f"v{WERSJA_RDZENIA}"
 AUTOR = "PainPorsche"
 NA_MACU = sys.platform == "darwin"
 SCIEZKA_IKONY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "ikona.png")
@@ -17,6 +79,9 @@ SZEROKOSC_PANELU = 300
 WYSOKOSC_NAGLOWKA_PANELU = 202
 MARGINES_CIENIA = 10
 MAKSYMALNA_DLUGOSC = 256
+MAKSYMALNY_ROZMIAR_PLIKU = 256 * MEBIBAJT
+MAKSYMALNIE_WYSWIETLANYCH = 50_000
+MINIMALNA_WERSJA_TK = 8.6
 SZYBKIE_FILTRY = ("flag{", "ctf{", "picoCTF{", "http", "pass")
 
 TEKSTY = {
@@ -63,6 +128,11 @@ TEKSTY = {
         "blad_odczytu_opis": "Nie udało się otworzyć pliku:",
         "blad_zapisu": "Błąd zapisu",
         "blad_zapisu_opis": "Nie udało się zapisać pliku:",
+        "nie_zwykly_plik": "To nie jest zwykły plik (np. katalog, urządzenie lub potok).",
+        "plik_zbyt_duzy": "Plik jest większy niż {limit} MiB. Większe pliki przeszukasz wersją terminalową "
+                          "(opcja -m).",
+        "obcieto_wyniki": "… pokazano pierwsze {pokazane} z {wszystkie} wierszy. Zawęź filtr albo zapisz wyniki, "
+                          "aby zobaczyć wszystkie.",
         "nic_do_skopiowania": "Nie ma wyników do skopiowania. Najpierw otwórz plik.",
         "nic_do_zapisania": "Nie ma wyników do zapisania. Najpierw otwórz plik.",
         "o_programie_opis": "Wyszukuje łańcuchy znaków drukowalnych w plikach, na wzór narzędzia strings.",
@@ -92,7 +162,8 @@ TEKSTY = {
         "o_programie": "About",
         "tytul": "Search",
         "tytul_akcent": "Strings",
-        "podtytul": "Choose a file and the program will list the printable character strings it contains – just like strings.",
+        "podtytul": "Choose a file and the program will list the printable character strings it contains – "
+                    "just like strings.",
         "parametry": "Search parameters",
         "parametry_opis": "Minimum string length, result filter and display format",
         "minimalna_dlugosc": "Minimum length",
@@ -119,6 +190,11 @@ TEKSTY = {
         "blad_odczytu_opis": "Could not open the file:",
         "blad_zapisu": "Write error",
         "blad_zapisu_opis": "Could not save the file:",
+        "nie_zwykly_plik": "This is not a regular file (e.g. a directory, device or pipe).",
+        "plik_zbyt_duzy": "The file is larger than {limit} MiB. Use the command-line version (option -m) "
+                          "for larger files.",
+        "obcieto_wyniki": "… showing the first {pokazane} of {wszystkie} lines. Narrow the filter or save the "
+                          "results to see them all.",
         "nic_do_skopiowania": "There are no results to copy. Open a file first.",
         "nic_do_zapisania": "There are no results to save. Open a file first.",
         "o_programie_opis": "Finds printable character strings in files, just like the strings tool.",
@@ -290,9 +366,9 @@ def rysuj_ikone(plotno, nazwa, cx, cy, rozmiar, kolor, kolor_tla, tagi=()):
     obrys = {"outline": kolor, "width": grubosc, "tags": tagi}
 
     if nazwa == "folder":
-        plotno.create_polygon(cx - s, cy - s * 0.65, cx - s * 0.2, cy - s * 0.65, cx, cy - s * 0.4, cx + s, cy - s * 0.4,
-                              cx + s, cy + s * 0.7, cx - s, cy + s * 0.7, fill=kolor, outline=kolor,
-                              width=grubosc, joinstyle="round", tags=tagi)
+        plotno.create_polygon(cx - s, cy - s * 0.65, cx - s * 0.2, cy - s * 0.65, cx, cy - s * 0.4,
+                              cx + s, cy - s * 0.4, cx + s, cy + s * 0.7, cx - s, cy + s * 0.7,
+                              fill=kolor, outline=kolor, width=grubosc, joinstyle="round", tags=tagi)
         plotno.create_line(cx - s * 0.95, cy - s * 0.15, cx + s * 0.95, cy - s * 0.15, fill=kolor_tla,
                            width=max(1, grubosc * 0.7), tags=tagi)
     elif nazwa == "zapis":
@@ -365,11 +441,11 @@ def skroc_tekst(tekst, czcionka, maksymalna_szerokosc):
 def formatuj_rozmiar(liczba_bajtow):
     if liczba_bajtow < 1024:
         return f"{liczba_bajtow} B"
-    for jednostka in ("KB", "MB", "GB"):
+    for jednostka in ("KB", "MB", "GB", "TB"):
         liczba_bajtow /= 1024
-        if liczba_bajtow < 1024:
-            break
-    return f"{liczba_bajtow:.1f} {jednostka}"
+        if liczba_bajtow < 1024 or jednostka == "TB":
+            return f"{liczba_bajtow:.1f} {jednostka}"
+    return f"{liczba_bajtow} B"
 
 
 class Karta(tk.Canvas):
@@ -427,6 +503,8 @@ class Licznik(tk.Canvas):
         self.bind("<Motion>", lambda zdarzenie: self.configure(
             cursor="" if self.szerokosc_przycisku < zdarzenie.x < szerokosc - self.szerokosc_przycisku else "hand2"))
         self.bind("<MouseWheel>", lambda zdarzenie: self.zmien(1 if zdarzenie.delta > 0 else -1))
+        self.bind("<Button-4>", lambda zdarzenie: self.zmien(1))
+        self.bind("<Button-5>", lambda zdarzenie: self.zmien(-1))
 
     def klikniecie(self, zdarzenie):
         if zdarzenie.x <= self.szerokosc_przycisku:
@@ -560,8 +638,8 @@ class PrzelacznikJezyka(tk.Canvas):
             aktywny = aplikacja.jezyk.get() == jezyk
             if aktywny:
                 rysuj_prostokat(self, x0, m + 3, x0 + self.SZEROKOSC_POLA, m + 29, 7, paleta["akcent"])
-            self.create_text(x0 + self.SZEROKOSC_POLA / 2, m + 16, text=jezyk.upper(), font=czcionki["tekst_pogrubiony"],
-                             fill="#ffffff" if aktywny else paleta["tekst_drugi"])
+            self.create_text(x0 + self.SZEROKOSC_POLA / 2, m + 16, text=jezyk.upper(),
+                             font=czcionki["tekst_pogrubiony"], fill="#ffffff" if aktywny else paleta["tekst_drugi"])
         self.bind("<Button-1>", self.klikniecie)
 
     def klikniecie(self, zdarzenie):
@@ -750,9 +828,7 @@ class AplikacjaStringsFinder:
                                                        "fullsizecontentview"))
             except tk.TclError:
                 pass
-        if os.path.exists(SCIEZKA_IKONY):
-            self.ikona = tk.PhotoImage(file=SCIEZKA_IKONY)
-            self.okno.iconphoto(True, self.ikona)
+        self.ikona = self.wczytaj_ikone()
 
         self.sciezka_pliku = None
         self.dane = b""
@@ -798,6 +874,18 @@ class AplikacjaStringsFinder:
         self.minimalna_dlugosc.trace_add("write", lambda *argumenty: self.przelicz_lancuchy())
         self.filtr.trace_add("write", lambda *argumenty: self.wyswietl_lancuchy())
         self.pokaz_przesuniecie.trace_add("write", lambda *argumenty: self.wyswietl_lancuchy())
+
+    def wczytaj_ikone(self):
+        """Ustawia ikone okna. Brak lub uszkodzenie pliku ikony nie moze zatrzymac programu."""
+        if not os.path.isfile(SCIEZKA_IKONY):
+            return None
+        try:
+            ikona = tk.PhotoImage(file=SCIEZKA_IKONY)
+            self.okno.iconphoto(True, ikona)
+        except (tk.TclError, OSError) as blad:
+            sys.stderr.write(f"strings_finder_gui: nie udalo sie wczytac ikony ({blad}) - pomijam\n")
+            return None
+        return ikona
 
     @staticmethod
     def wybierz_czcionke(kandydaci):
@@ -1020,10 +1108,15 @@ class AplikacjaStringsFinder:
         if not sciezka:
             return
         try:
-            self.dane = wczytaj_plik(sciezka)
+            self.dane = wczytaj_plik(sciezka, MAKSYMALNY_ROZMIAR_PLIKU)
         except OSError as blad:
-            messagebox.showerror(self.tekst("blad_odczytu"),
-                                 f"{self.tekst('blad_odczytu_opis')}\n{sciezka}\n\n{blad.strerror}")
+            if isinstance(blad, PlikZbytDuzy):
+                opis = self.tekst("plik_zbyt_duzy", limit=blad.limit // MEBIBAJT)
+            elif isinstance(blad, NieZwyklyPlik):
+                opis = self.tekst("nie_zwykly_plik")
+            else:
+                opis = blad.strerror or str(blad)
+            messagebox.showerror(self.tekst("blad_odczytu"), f"{self.tekst('blad_odczytu_opis')}\n{sciezka}\n\n{opis}")
             return
 
         self.sciezka_pliku = sciezka
@@ -1045,12 +1138,17 @@ class AplikacjaStringsFinder:
             if fraza and fraza not in lancuch.lower():
                 continue
             if pokaz_przesuniecie:
-                fragmenty += [f"{przesuniecie:>8x}  ", "przesuniecie"]
                 self.wyswietlane_linie.append(f"{przesuniecie:>8x}  {lancuch}")
             else:
                 self.wyswietlane_linie.append(lancuch)
-            fragmenty += self.podziel_na_trafienia(lancuch, fraza)
-            fragmenty += ["\n", ""]
+            if len(self.wyswietlane_linie) <= MAKSYMALNIE_WYSWIETLANYCH:
+                if pokaz_przesuniecie:
+                    fragmenty += [f"{przesuniecie:>8x}  ", "przesuniecie"]
+                fragmenty += self.podziel_na_trafienia(lancuch, fraza)
+                fragmenty += ["\n", ""]
+        if len(self.wyswietlane_linie) > MAKSYMALNIE_WYSWIETLANYCH:
+            fragmenty += [self.tekst("obcieto_wyniki", pokazane=MAKSYMALNIE_WYSWIETLANYCH,
+                                     wszystkie=len(self.wyswietlane_linie)) + "\n", "przesuniecie"]
 
         self.pole_wynikow.configure(state="normal")
         self.pole_wynikow.delete("1.0", "end")
@@ -1122,7 +1220,10 @@ class AplikacjaStringsFinder:
             return
         nazwa = os.path.basename(self.sciezka_pliku)
         rozszerzenie = os.path.splitext(nazwa)[1].lstrip(".").upper()
-        katalog = os.path.dirname(self.sciezka_pliku).replace(os.path.expanduser("~"), "~", 1)
+        katalog = os.path.dirname(self.sciezka_pliku)
+        domowy = os.path.expanduser("~")
+        if katalog == domowy or katalog.startswith(domowy + os.sep):
+            katalog = "~" + katalog[len(domowy):]
         self.panel_boczny.ustaw_informacje({
             "nazwa": nazwa,
             "katalog": katalog,
@@ -1177,10 +1278,24 @@ class AplikacjaStringsFinder:
 
 
 def main():
-    okno = tk.Tk()
+    """Punkt wejscia wersji okienkowej."""
+    if tk.TkVersion < MINIMALNA_WERSJA_TK:
+        sys.stderr.write(
+            f"strings_finder_gui: wymagane Tk {MINIMALNA_WERSJA_TK} lub nowsze, a ten Python ma Tk {tk.TkVersion}.\n"
+            f"  (Tk {MINIMALNA_WERSJA_TK} required, this Python has Tk {tk.TkVersion}.)\n"
+            "Zainstaluj Pythona z https://www.python.org albo Homebrew (brew install python python-tk).\n"
+        )
+        return 1
+    try:
+        okno = tk.Tk()
+    except tk.TclError as blad:
+        sys.stderr.write(f"strings_finder_gui: nie mozna otworzyc okna ({blad}).\n"
+                         "Czy jest dostepny ekran (zmienna DISPLAY)? Wersja terminalowa: python strings_finder.py\n")
+        return 1
     AplikacjaStringsFinder(okno)
     okno.mainloop()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

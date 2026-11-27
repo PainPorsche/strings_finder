@@ -1,0 +1,38 @@
+# Changelog
+
+## [1.0.1] - 2026-11-27
+
+Wydanie poprawkowe: program działa na innych komputerach, ma zabezpieczenia przed złośliwymi plikami,
+a repozytorium wprowadza praktyki opisane w README („Bezpieczeństwo i standardy”).
+To pierwsze wydanie z sumami `SHA256SUMS` i atestacją pochodzenia (SLSA) – wydanie 1.0.0 ich nie ma.
+
+### Poprawione
+- Wersja okienkowa działa samodzielnie – nie wymaga już pliku `strings_finder.py` obok
+  (wcześniej kończyła się błędem `ModuleNotFoundError`). Test pilnuje zgodności obu wersji.
+- GUI nie wysypuje się, gdy ikony nie da się wczytać (brak pliku, uszkodzony PNG, Tk bez obsługi PNG) –
+  ikona jest wtedy pomijana.
+- Czytelny komunikat zamiast awarii, gdy brakuje modułu `tkinter`, Tk jest starsze niż 8.6
+  (np. systemowy `/usr/bin/python3` na macOS) albo nie ma ekranu (`DISPLAY`).
+- `strings_finder.py plik | head` nie kończy się już tracebackiem (`BrokenPipeError`), Ctrl+C kończy program cicho.
+- Kółko myszy na Linuksie (X11) zmienia minimalną długość.
+- Skracanie katalogu domowego do `~` w panelu bocznym działa tylko dla początku ścieżki.
+
+### Bezpieczeństwo
+- Limit rozmiaru wczytywanego pliku (CLI 1024 MiB, opcja `-m`/`--max-rozmiar`; GUI 256 MiB) – CWE-400/770.
+  Wcześniej `strings_finder.py /dev/zero` zajmował ~6 GB pamięci w kilka sekund.
+- Odrzucanie plików, które nie są zwykłymi plikami (urządzenia, potoki, katalogi).
+- Nazwy plików są oczyszczane z sekwencji sterujących przed wypisaniem do terminala (`-f`, komunikaty błędów) – CWE-150.
+- GUI wyświetla maksymalnie 50 000 wierszy, żeby nie zawiesić się na dużych plikach.
+
+### Dodane
+- `pyproject.toml` (instalacja `pip install .`, polecenia `strings-finder` i `strings-finder-gui`), `--version`.
+- Testy (`pytest`) na Linuksie, macOS i Windows; CI z `ruff`, `bandit` i `mypy`; OpenSSF Scorecard, Dependabot.
+- Docstringi (PEP 257) i type hints (PEP 484) w module terminalowym.
+- Pliki wydania (paczki, `SHA256SUMS`) budowane automatycznie przez GitHub Actions, z atestacją pochodzenia (SLSA).
+- Sekcja „Bezpieczeństwo i standardy” w README: zabezpieczenia, spełniane standardy, weryfikacja wydania
+  i zgłaszanie podatności.
+- Szybsze wyszukiwanie łańcuchów (wyrażenie regularne zamiast pętli po bajtach).
+
+## [1.0.0] - 2026-11-26
+
+- Pierwsze wydanie.

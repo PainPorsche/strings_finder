@@ -1,9 +1,29 @@
-import argparse
-import sys
+"""Strings Finder - wypisuje lancuchy znakow drukowalnych znalezione w plikach (na wzor ``strings``).
 
+Plik podany przez uzytkownika jest traktowany jako niezaufany:
+
+* czytane sa tylko zwykle pliki (nie urzadzenia, potoki ani katalogi),
+* rozmiar pliku jest ograniczony (``--max-rozmiar``), wiec program nie zuzyje calej pamieci,
+* nazwy plikow wypisywane do terminala sa oczyszczane z sekwencji sterujacych.
+"""
+
+from __future__ import annotations
+
+import argparse
+import errno
+import os
+import re
+import stat
+import sys
+from typing import Iterator, List, Optional, Sequence, Tuple
+
+WERSJA = "1.0.1"
 MINIMALNA_DLUGOSC = 4
+MEBIBAJT = 1024 * 1024
+MAKSYMALNY_ROZMIAR_PLIKU = 1024 * MEBIBAJT
 
 ZNAKI_DRUKOWALNE = frozenset(range(0x20, 0x7F)) | {0x09}
+_KLASA_ZNAKOW = rb"[\x09\x20-\x7e]"
 
 FORMATY_PRZESUNIECIA = {
     "d": "{:>7d}",
@@ -12,49 +32,107 @@ FORMATY_PRZESUNIECIA = {
 }
 
 
-def wczytaj_plik(sciezka_pliku):
-    with open(sciezka_pliku, "rb") as plik:
-        return plik.read()
+class NieZwyklyPlik(OSError):
+    """Sciezka nie wskazuje na zwykly plik (np. katalog, urzadzenie, potok)."""
+
+    def __init__(self, sciezka: str) -> None:
+        super().__init__(errno.EINVAL, "to nie jest zwykly plik", sciezka)
 
 
-def znajdz_lancuchy(dane, minimalna_dlugosc=MINIMALNA_DLUGOSC):
-    znalezione_lancuchy = []
-    biezacy_lancuch = bytearray()
-    poczatek_lancucha = 0
+class PlikZbytDuzy(OSError):
+    """Plik przekracza dozwolony rozmiar."""
 
-    for pozycja, bajt in enumerate(dane):
-        if bajt in ZNAKI_DRUKOWALNE:
-            if not biezacy_lancuch:
-                poczatek_lancucha = pozycja
-            biezacy_lancuch.append(bajt)
-        else:
-            if len(biezacy_lancuch) >= minimalna_dlugosc:
-                znalezione_lancuchy.append((poczatek_lancucha, biezacy_lancuch.decode("ascii")))
-            biezacy_lancuch.clear()
-
-    if len(biezacy_lancuch) >= minimalna_dlugosc:
-        znalezione_lancuchy.append((poczatek_lancucha, biezacy_lancuch.decode("ascii")))
-
-    return znalezione_lancuchy
+    def __init__(self, sciezka: str, limit: int) -> None:
+        self.limit = limit
+        super().__init__(errno.EFBIG, f"plik jest wiekszy niz limit {limit // MEBIBAJT} MiB", sciezka)
 
 
-def formatuj_lancuch(przesuniecie, lancuch, format_przesuniecia=None):
+def wczytaj_plik(sciezka_pliku: str, limit: Optional[int] = MAKSYMALNY_ROZMIAR_PLIKU) -> bytes:
+    """Wczytuje zwykly plik w trybie binarnym, nie wiecej niz ``limit`` bajtow.
+
+    ``limit=None`` wylacza ograniczenie rozmiaru. Podnosi ``NieZwyklyPlik``, ``PlikZbytDuzy``
+    lub inny ``OSError``.
+    """
+    if not stat.S_ISREG(os.stat(sciezka_pliku).st_mode):
+        raise NieZwyklyPlik(sciezka_pliku)
+
+    flagi = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    deskryptor = os.open(sciezka_pliku, flagi)
+    with os.fdopen(deskryptor, "rb") as plik:
+        if not stat.S_ISREG(os.fstat(plik.fileno()).st_mode):
+            raise NieZwyklyPlik(sciezka_pliku)
+        if limit is None:
+            return plik.read()
+        if os.fstat(plik.fileno()).st_size > limit:
+            raise PlikZbytDuzy(sciezka_pliku, limit)
+        dane = plik.read(limit + 1)
+        if len(dane) > limit:
+            raise PlikZbytDuzy(sciezka_pliku, limit)
+        return dane
+
+
+def iteruj_lancuchy(dane: bytes, minimalna_dlugosc: int = MINIMALNA_DLUGOSC) -> Iterator[Tuple[int, str]]:
+    """Zwraca kolejne pary (przesuniecie, lancuch) dla lancuchow o dlugosci >= ``minimalna_dlugosc``."""
+    if minimalna_dlugosc < 1:
+        raise ValueError("minimalna dlugosc musi byc wieksza od zera")
+    wzorzec = re.compile(_KLASA_ZNAKOW + b"{%d,}" % minimalna_dlugosc)
+    for trafienie in wzorzec.finditer(dane):
+        yield trafienie.start(), trafienie.group().decode("ascii")
+
+
+def znajdz_lancuchy(dane: bytes, minimalna_dlugosc: int = MINIMALNA_DLUGOSC) -> List[Tuple[int, str]]:
+    """Zwraca liste par (przesuniecie, lancuch) znalezionych w ``dane``."""
+    return list(iteruj_lancuchy(dane, minimalna_dlugosc))
+
+
+def formatuj_lancuch(przesuniecie: int, lancuch: str, format_przesuniecia: Optional[str] = None) -> str:
+    """Poprzedza lancuch przesunieciem w wybranym formacie (``d``, ``o``, ``x``) lub zwraca go bez zmian."""
     if format_przesuniecia is None:
         return lancuch
     return FORMATY_PRZESUNIECIA[format_przesuniecia].format(przesuniecie) + " " + lancuch
 
 
-def dodatnia_liczba(wartosc):
+def _sekwencja_ucieczki(znak: str) -> str:
+    kod = ord(znak)
+    if kod < 0x100:
+        return f"\\x{kod:02x}"
+    if kod < 0x10000:
+        return f"\\u{kod:04x}"
+    return f"\\U{kod:08x}"
+
+
+def bezpieczny_tekst(tekst: str) -> str:
+    """Zamienia znaki niedrukowalne (sterujace, ESC, znaki kierunku tekstu itp.) na sekwencje ``\\xNN``.
+
+    Chroni terminal przed sekwencjami escape ukrytymi np. w nazwie pliku (CWE-150).
+    """
+    return "".join(znak if znak.isprintable() else _sekwencja_ucieczki(znak) for znak in tekst)
+
+
+def dodatnia_liczba(wartosc: str) -> int:
+    """Typ dla argparse: liczba calkowita wieksza od zera."""
     try:
         liczba = int(wartosc)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"'{wartosc}' nie jest liczba calkowita")
+        raise argparse.ArgumentTypeError(f"'{wartosc}' nie jest liczba calkowita") from None
     if liczba < 1:
-        raise argparse.ArgumentTypeError("minimalna dlugosc musi byc wieksza od zera")
+        raise argparse.ArgumentTypeError("wartosc musi byc wieksza od zera")
     return liczba
 
 
-def utworz_parser():
+def nieujemna_liczba(wartosc: str) -> int:
+    """Typ dla argparse: liczba calkowita >= 0."""
+    try:
+        liczba = int(wartosc)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"'{wartosc}' nie jest liczba calkowita") from None
+    if liczba < 0:
+        raise argparse.ArgumentTypeError("wartosc nie moze byc ujemna")
+    return liczba
+
+
+def utworz_parser() -> argparse.ArgumentParser:
+    """Tworzy parser argumentow wiersza polecen."""
     parser = argparse.ArgumentParser(
         prog="strings_finder",
         description="Wypisuje lancuchy znakow drukowalnych znalezione w plikach (na wzor strings).",
@@ -76,28 +154,59 @@ def utworz_parser():
         action="store_true",
         help="poprzedz kazdy lancuch nazwa pliku (przydatne przy wielu plikach)",
     )
+    parser.add_argument(
+        "-m", "--max-rozmiar",
+        type=nieujemna_liczba,
+        default=MAKSYMALNY_ROZMIAR_PLIKU // MEBIBAJT,
+        metavar="MiB",
+        help=f"maksymalny rozmiar pliku w MiB (domyslnie {MAKSYMALNY_ROZMIAR_PLIKU // MEBIBAJT}, 0 - bez limitu)",
+    )
+    parser.add_argument("-V", "--version", action="version", version=f"%(prog)s {WERSJA}")
     return parser
 
 
-def main():
-    argumenty = utworz_parser().parse_args()
+def _przeszukaj(argumenty: argparse.Namespace) -> int:
+    limit = argumenty.max_rozmiar * MEBIBAJT or None
     kod_wyjscia = 0
+    wyjscie = sys.stdout
 
     for sciezka_pliku in argumenty.pliki:
+        nazwa = bezpieczny_tekst(sciezka_pliku)
         try:
-            dane = wczytaj_plik(sciezka_pliku)
+            dane = wczytaj_plik(sciezka_pliku, limit)
         except OSError as blad:
-            print(f"strings_finder: {sciezka_pliku}: {blad.strerror}", file=sys.stderr)
+            opis = blad.strerror or str(blad)
+            if isinstance(blad, PlikZbytDuzy):
+                opis += " (zmien limit opcja -m)"
+            print(f"strings_finder: {nazwa}: {opis}", file=sys.stderr)
             kod_wyjscia = 1
             continue
 
-        for przesuniecie, lancuch in znajdz_lancuchy(dane, argumenty.dlugosc):
+        for przesuniecie, lancuch in iteruj_lancuchy(dane, argumenty.dlugosc):
             linia = formatuj_lancuch(przesuniecie, lancuch, argumenty.przesuniecie)
             if argumenty.nazwa_pliku:
-                linia = f"{sciezka_pliku}: {linia}"
-            print(linia)
+                linia = f"{nazwa}: {linia}"
+            wyjscie.write(linia + "\n")
 
+    wyjscie.flush()
     return kod_wyjscia
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Punkt wejscia wersji terminalowej. Zwraca kod wyjscia."""
+    argumenty = utworz_parser().parse_args(argv)
+    for strumien in (sys.stdout, sys.stderr):
+        if hasattr(strumien, "reconfigure"):
+            strumien.reconfigure(errors="backslashreplace")
+
+    try:
+        return _przeszukaj(argumenty)
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        return 141
+    except KeyboardInterrupt:
+        return 130
 
 
 if __name__ == "__main__":

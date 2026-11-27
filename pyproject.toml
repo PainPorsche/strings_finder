@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "strings-finder"
+version = "1.0.1"
+description = "Wyszukiwanie łańcuchów znaków drukowalnych w plikach (na wzór strings) – wersja terminalowa i GUI"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "PainPorsche" }]
+requires-python = ">=3.9"
+dependencies = []
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Environment :: Console",
+    "Environment :: X11 Applications :: Tk",
+    "Topic :: Security",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/PainPorsche/strings_finder"
+Issues = "https://github.com/PainPorsche/strings_finder/issues"
+
+[project.scripts]
+strings-finder = "strings_finder:main"
+
+[project.gui-scripts]
+strings-finder-gui = "strings_finder_gui:main"
+
+[tool.setuptools]
+py-modules = ["strings_finder", "strings_finder_gui"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S", "UP", "I"]
+ignore = ["UP006", "UP035", "UP045", "UP031"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S603"]
+
+[tool.bandit]
+exclude_dirs = ["tests", ".venv", "venv"]

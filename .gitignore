@@ -1,13 +1,14 @@
-# srodowisko wirtualne
 .venv/
 venv/
-
-# pliki IDE
+.env
 .idea/
-
-# pliki generowane przez Pythona
+.vscode/
 __pycache__/
 *.pyc
-
-# pliki systemowe macOS
 .DS_Store
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.egg-info/

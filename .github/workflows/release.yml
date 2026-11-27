@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  assets:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.14"
+      - name: Sprawdzenie zgodności wersji z tagiem
+        run: |
+          wersja=$(python -c "import strings_finder; print(strings_finder.WERSJA)")
+          test "v$wersja" = "$GITHUB_REF_NAME" || { echo "WERSJA=$wersja, tag=$GITHUB_REF_NAME"; exit 1; }
+      - run: python -m pip install build pytest
+      - run: python -m pytest -q
+      - name: Budowanie paczek
+        run: |
+          python -m build
+          git archive --format=zip --prefix="strings_finder-${GITHUB_REF_NAME#v}/" -o "dist/strings_finder-${GITHUB_REF_NAME#v}.zip" HEAD
+          cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Atestacja pochodzenia (SLSA)
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8
+        with:
+          subject-path: "dist/*"
+      - name: Dołączenie plików do wydania
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY"
