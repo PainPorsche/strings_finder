@@ -10,7 +10,13 @@ Poprawki bezpieczeństwa trafiają tylko do najnowszego wydania.
 
 ### Zgłaszanie podatności
 
-Nie zgłaszaj podatności w publicznych issues. Użyj prywatnego zgłoszenia: zakładka **Security → Report a vulnerability** w tym repozytorium.
+Nie zgłaszaj podatności w publicznych issues. Użyj prywatnego zgłoszenia: zakładka **Security → Report a vulnerability** w tym repozytorium, czyli https://github.com/PainPorsche/strings_finder/security/advisories/new
+
+Opisz, jak odtworzyć problem (najlepiej z przykładowym plikiem) i której wersji dotyczy.
+
+### Ujawnianie podatności
+
+Po potwierdzeniu zgłoszenia poprawka trafia do nowego wydania, a następnie publikowane jest GitHub Security Advisory z opisem problemu, wersjami, których dotyczył, i podziękowaniem dla zgłaszającego, jeśli sobie tego życzy. Szczegóły podatności nie są ujawniane publicznie przed wydaniem poprawki.
 
 ### Przeglądy i testy
 
@@ -27,7 +33,13 @@ Security fixes are released for the latest version only.
 
 ### Reporting a vulnerability
 
-Please do not report vulnerabilities in public issues. Use private reporting: **Security → Report a vulnerability** in this repository.
+Please do not report vulnerabilities in public issues. Use private reporting: **Security → Report a vulnerability** in this repository, i.e. https://github.com/PainPorsche/strings_finder/security/advisories/new
+
+Describe how to reproduce the issue (ideally with a sample file) and which version it affects.
+
+### Vulnerability disclosure
+
+Once a report is confirmed, the fix is shipped in a new release, followed by a GitHub Security Advisory describing the issue, the affected versions and crediting the reporter if they wish. Vulnerability details are not disclosed publicly before the fix is released.
 
 ### Reviews and tests
 
